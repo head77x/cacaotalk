@@ -1,0 +1,28 @@
+{
+  "name": "kokoa-talk-backend",
+  "version": "1.0.0",
+  "description": "KokoaTalk AWS Serverless Backend",
+  "private": true,
+  "scripts": {
+    "deploy": "serverless deploy",
+    "deploy:prod": "serverless deploy --stage prod",
+    "offline": "serverless offline start",
+    "remove": "serverless remove",
+    "lint": "eslint functions/**/*.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.x",
+    "@aws-sdk/lib-dynamodb": "^3.x",
+    "bcryptjs": "^2.4.3",
+    "jsonwebtoken": "^9.0.2",
+    "uuid": "^9.0.0"
+  },
+  "devDependencies": {
+    "eslint": "^8.x",
+    "serverless": "^3.x",
+    "serverless-offline": "^13.x"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

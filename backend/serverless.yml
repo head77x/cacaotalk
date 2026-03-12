@@ -1,0 +1,329 @@
+service: kokoa-talk-backend
+
+frameworkVersion: '3'
+
+provider:
+  name: aws
+  runtime: nodejs18.x
+  region: ap-northeast-2
+  stage: ${opt:stage, 'dev'}
+  memorySize: 256
+  timeout: 10
+  environment:
+    STAGE: ${self:provider.stage}
+    USERS_TABLE: ${self:custom.usersTable}
+    CHAT_ROOMS_TABLE: ${self:custom.chatRoomsTable}
+    MESSAGES_TABLE: ${self:custom.messagesTable}
+    POSTS_TABLE: ${self:custom.postsTable}
+    JWT_SECRET: ${ssm:/kokoa-talk/${self:provider.stage}/jwt-secret, 'dev-secret-change-in-prod'}
+    SALT_ROUNDS: '12'
+
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - dynamodb:PutItem
+            - dynamodb:GetItem
+            - dynamodb:UpdateItem
+            - dynamodb:DeleteItem
+            - dynamodb:Query
+            - dynamodb:Scan
+          Resource:
+            - !GetAtt UsersTable.Arn
+            - !Sub "${UsersTable.Arn}/index/*"
+            - !GetAtt ChatRoomsTable.Arn
+            - !Sub "${ChatRoomsTable.Arn}/index/*"
+            - !GetAtt MessagesTable.Arn
+            - !Sub "${MessagesTable.Arn}/index/*"
+            - !GetAtt PostsTable.Arn
+            - !Sub "${PostsTable.Arn}/index/*"
+
+custom:
+  usersTable: kokoa-users-${self:provider.stage}
+  chatRoomsTable: kokoa-chat-rooms-${self:provider.stage}
+  messagesTable: kokoa-messages-${self:provider.stage}
+  postsTable: kokoa-posts-${self:provider.stage}
+
+plugins:
+  - serverless-offline
+
+functions:
+  # ─────────────────── Auth ───────────────────
+  register:
+    handler: functions/auth/register.handler
+    events:
+      - http:
+          path: /auth/register
+          method: post
+          cors: true
+
+  login:
+    handler: functions/auth/login.handler
+    events:
+      - http:
+          path: /auth/login
+          method: post
+          cors: true
+
+  logout:
+    handler: functions/auth/logout.handler
+    events:
+      - http:
+          path: /auth/logout
+          method: post
+          cors: true
+          authorizer: tokenAuthorizer
+
+  refreshToken:
+    handler: functions/auth/refresh.handler
+    events:
+      - http:
+          path: /auth/refresh
+          method: post
+          cors: true
+
+  # ─────────────────── Users ───────────────────
+  getMe:
+    handler: functions/users/getMe.handler
+    events:
+      - http:
+          path: /users/me
+          method: get
+          cors: true
+          authorizer: tokenAuthorizer
+
+  updateMe:
+    handler: functions/users/updateMe.handler
+    events:
+      - http:
+          path: /users/me
+          method: put
+          cors: true
+          authorizer: tokenAuthorizer
+
+  searchUsers:
+    handler: functions/users/search.handler
+    events:
+      - http:
+          path: /users/search
+          method: get
+          cors: true
+          authorizer: tokenAuthorizer
+
+  getUserById:
+    handler: functions/users/getById.handler
+    events:
+      - http:
+          path: /users/{userId}
+          method: get
+          cors: true
+          authorizer: tokenAuthorizer
+
+  # ─────────────────── Chat Rooms ───────────────────
+  createRoom:
+    handler: functions/rooms/create.handler
+    events:
+      - http:
+          path: /rooms
+          method: post
+          cors: true
+          authorizer: tokenAuthorizer
+
+  listRooms:
+    handler: functions/rooms/list.handler
+    events:
+      - http:
+          path: /rooms
+          method: get
+          cors: true
+          authorizer: tokenAuthorizer
+
+  getRoom:
+    handler: functions/rooms/get.handler
+    events:
+      - http:
+          path: /rooms/{roomId}
+          method: get
+          cors: true
+          authorizer: tokenAuthorizer
+
+  deleteRoom:
+    handler: functions/rooms/delete.handler
+    events:
+      - http:
+          path: /rooms/{roomId}
+          method: delete
+          cors: true
+          authorizer: tokenAuthorizer
+
+  getMessages:
+    handler: functions/rooms/messages.handler
+    events:
+      - http:
+          path: /rooms/{roomId}/messages
+          method: get
+          cors: true
+          authorizer: tokenAuthorizer
+
+  # ─────────────────── Posts (Discover) ───────────────────
+  createPost:
+    handler: functions/posts/create.handler
+    events:
+      - http:
+          path: /posts
+          method: post
+          cors: true
+          authorizer: tokenAuthorizer
+
+  listPosts:
+    handler: functions/posts/list.handler
+    events:
+      - http:
+          path: /posts
+          method: get
+          cors: true
+          authorizer: tokenAuthorizer
+
+  likePost:
+    handler: functions/posts/like.handler
+    events:
+      - http:
+          path: /posts/{postId}/like
+          method: post
+          cors: true
+          authorizer: tokenAuthorizer
+
+  # ─────────────────── Authorizer ───────────────────
+  tokenAuthorizer:
+    handler: functions/auth/authorizer.handler
+
+resources:
+  Resources:
+    # ─── Users Table ───
+    UsersTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:custom.usersTable}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: id
+            AttributeType: S
+          - AttributeName: phone
+            AttributeType: S
+          - AttributeName: username
+            AttributeType: S
+        KeySchema:
+          - AttributeName: id
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: phone-index
+            KeySchema:
+              - AttributeName: phone
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+          - IndexName: username-index
+            KeySchema:
+              - AttributeName: username
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+        PointInTimeRecoverySpecification:
+          PointInTimeRecoveryEnabled: true
+
+    # ─── Chat Rooms Table ───
+    ChatRoomsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:custom.chatRoomsTable}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: id
+            AttributeType: S
+          - AttributeName: userId
+            AttributeType: S
+        KeySchema:
+          - AttributeName: id
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: userId-index
+            KeySchema:
+              - AttributeName: userId
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+        TimeToLiveSpecification:
+          AttributeName: ttl
+          Enabled: false
+
+    # ─── Messages Table ───
+    MessagesTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:custom.messagesTable}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: id
+            AttributeType: S
+          - AttributeName: roomId
+            AttributeType: S
+          - AttributeName: createdAt
+            AttributeType: S
+        KeySchema:
+          - AttributeName: id
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: roomId-createdAt-index
+            KeySchema:
+              - AttributeName: roomId
+                KeyType: HASH
+              - AttributeName: createdAt
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+
+    # ─── Posts Table ───
+    PostsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:custom.postsTable}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: id
+            AttributeType: S
+          - AttributeName: authorId
+            AttributeType: S
+          - AttributeName: createdAt
+            AttributeType: S
+        KeySchema:
+          - AttributeName: id
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: authorId-createdAt-index
+            KeySchema:
+              - AttributeName: authorId
+                KeyType: HASH
+              - AttributeName: createdAt
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+
+    # ─── API Gateway CORS ───
+    GatewayResponseDefault4XX:
+      Type: AWS::ApiGateway::GatewayResponse
+      Properties:
+        ResponseParameters:
+          gatewayresponse.header.Access-Control-Allow-Origin: "'*'"
+          gatewayresponse.header.Access-Control-Allow-Headers: "'*'"
+        ResponseType: DEFAULT_4XX
+        RestApiId: !Ref ApiGatewayRestApi
+
+    GatewayResponseDefault5XX:
+      Type: AWS::ApiGateway::GatewayResponse
+      Properties:
+        ResponseParameters:
+          gatewayresponse.header.Access-Control-Allow-Origin: "'*'"
+          gatewayresponse.header.Access-Control-Allow-Headers: "'*'"
+        ResponseType: DEFAULT_5XX
+        RestApiId: !Ref ApiGatewayRestApi
